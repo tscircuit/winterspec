@@ -11,17 +11,13 @@ export class AsyncWorkTracker<Result> extends EventEmitter {
    * If work is still pending, this waits for the next work result. If work is already resolved, it returns the last result.
    */
   async waitForResult(): Promise<Result> {
-    if (this.state === "pending" || !this.lastResult) {
+    if (this.state !== "resolved") {
       return new Promise<Result>((resolve) => {
         this.once("result", resolve)
       })
     }
 
-    if (!this.lastResult) {
-      throw new Error("No last result (this should never happen)")
-    }
-
-    return this.lastResult
+    return this.lastResult as Result
   }
 
   /**
@@ -35,8 +31,8 @@ export class AsyncWorkTracker<Result> extends EventEmitter {
    * Call this when the async work is done with the result.
    */
   finishAsyncWork(result: Result) {
+    this.lastResult = result
     this.state = "resolved"
     this.emit("result", result)
-    this.lastResult = result
   }
 }

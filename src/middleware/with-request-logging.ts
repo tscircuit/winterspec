@@ -44,7 +44,7 @@ export const withRequestLogging: Middleware<
     }
     return response
   } catch (e: any) {
-    ctx.logger.info(kleur.red(`< ERROR ${e.toString().slice(0, 50)}...`))
+    ctx.logger.info(kleur.red(`< ERROR ${String(e).slice(0, 50)}...`))
     throw e
   }
 }

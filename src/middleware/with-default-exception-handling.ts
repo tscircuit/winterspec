@@ -24,11 +24,21 @@ export const createWithDefaultExceptionHandling =
       return await next(req, ctx)
     } catch (e: any) {
       let response: Response
-      if ("_isHttpException" in e) {
+      const isHttpException =
+        typeof e === "object" && e !== null && "_isHttpException" in e
+      const stack =
+        includeStackTraceInResponse &&
+        typeof e === "object" &&
+        e !== null &&
+        "stack" in e
+          ? e.stack
+          : undefined
+
+      if (isHttpException) {
         response = Response.json(
           {
             message: e.message,
-            stack: includeStackTraceInResponse ? e.stack : undefined,
+            stack,
           },
           {
             status: e.status,
@@ -38,7 +48,7 @@ export const createWithDefaultExceptionHandling =
         response = Response.json(
           {
             message: "Internal server error",
-            stack: includeStackTraceInResponse ? e.stack : undefined,
+            stack,
           },
           {
             status: 500,
@@ -57,7 +67,9 @@ export const createWithDefaultExceptionHandling =
             : kleur.bgYellow(`${pathname} threw an error`)
 
         logger.error(
-          `${routeLog}: ${e instanceof Error ? e.stack : e.toString()}`
+          `${routeLog}: ${
+            e instanceof Error ? e.stack ?? e.message : String(e)
+          }`
         )
       }
 

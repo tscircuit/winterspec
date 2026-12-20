@@ -83,7 +83,8 @@ const isZodSchemaBoolean = (schema: z.ZodTypeAny) => {
 const parseQueryParams = (
   schema: z.ZodTypeAny,
   input: Record<string, unknown>,
-  supportedArrayFormats: QueryArrayFormats
+  supportedArrayFormats: QueryArrayFormats,
+  searchParams?: URLSearchParams
 ) => {
   const parsed_input = Object.assign({}, input)
   const obj_schema = tryGetZodSchemaAsObject(schema)
@@ -91,6 +92,42 @@ const parseQueryParams = (
   if (obj_schema) {
     for (const [key, value] of Object.entries(obj_schema.shape)) {
       if (isZodSchemaArray(value as z.ZodTypeAny)) {
+        if (Array.isArray(input[key])) {
+          continue
+        }
+
+        if (searchParams) {
+          const repeated_values = searchParams.getAll(key)
+          if (
+            repeated_values.length > 1 &&
+            supportedArrayFormats.includes("repeat")
+          ) {
+            parsed_input[key] = repeated_values
+          } else if (repeated_values.length === 1) {
+            if (supportedArrayFormats.includes("comma")) {
+              parsed_input[key] = repeated_values[0].split(",")
+            } else if (supportedArrayFormats.includes("repeat")) {
+              parsed_input[key] = [repeated_values[0]]
+            }
+          }
+
+          const bracket_values = searchParams.getAll(`${key}[]`)
+          if (
+            bracket_values.length > 0 &&
+            supportedArrayFormats.includes("brackets")
+          ) {
+            parsed_input[key] =
+              bracket_values.length > 1
+                ? bracket_values
+                : supportedArrayFormats.includes("comma")
+                  ? bracket_values[0].split(",")
+                  : [bracket_values[0]]
+            delete parsed_input[`${key}[]`]
+          }
+
+          continue
+        }
+
         const array_input = input[key]
 
         if (
@@ -98,6 +135,11 @@ const parseQueryParams = (
           supportedArrayFormats.includes("comma")
         ) {
           parsed_input[key] = array_input.split(",")
+        } else if (
+          typeof array_input === "string" &&
+          supportedArrayFormats.includes("repeat")
+        ) {
+          parsed_input[key] = [array_input]
         }
 
         const bracket_syntax_array_input = input[`${key}[]`]
@@ -106,7 +148,10 @@ const parseQueryParams = (
           supportedArrayFormats.includes("brackets")
         ) {
           const pre_split_array = bracket_syntax_array_input
-          parsed_input[key] = pre_split_array.split(",")
+          parsed_input[key] = supportedArrayFormats.includes("comma")
+            ? pre_split_array.split(",")
+            : [pre_split_array]
+          delete parsed_input[`${key}[]`]
         }
 
         if (
@@ -114,6 +159,7 @@ const parseQueryParams = (
           supportedArrayFormats.includes("brackets")
         ) {
           parsed_input[key] = bracket_syntax_array_input
+          delete parsed_input[`${key}[]`]
         }
 
         continue
@@ -269,9 +315,8 @@ export const withInputValidation =
 
     // TODO eventually we should support multipart/form-data
 
-    const originalParams = Object.fromEntries(
-      new URL(req.url).searchParams.entries()
-    )
+    const searchParams = new URL(req.url).searchParams
+    const originalParams = Object.fromEntries(searchParams.entries())
 
     let jsonBody: any
 
@@ -327,7 +372,11 @@ export const withInputValidation =
     try {
       const originalCombinedParams = {
         ...originalParams,
-        ...(typeof jsonBody === "object" ? jsonBody : {}),
+        ...(typeof jsonBody === "object" &&
+        jsonBody !== null &&
+        !Array.isArray(jsonBody)
+          ? jsonBody
+          : {}),
       }
 
       const willValidateRequestBody = !["GET", "DELETE", "HEAD"].includes(
@@ -361,18 +410,28 @@ export const withInputValidation =
         req.query = parseQueryParams(
           input.queryParams,
           originalParams,
-          supportedArrayFormats
+          supportedArrayFormats,
+          searchParams
         )
       }
 
       if (input.commonParams) {
+        if (req.url) {
+          validateQueryParams(
+            req.url,
+            input.commonParams,
+            supportedArrayFormats
+          )
+        }
+
         /**
          * as commonParams includes query params, we can use the parseQueryParams function
          */
         req.commonParams = parseQueryParams(
           input.commonParams,
           originalCombinedParams,
-          supportedArrayFormats
+          supportedArrayFormats,
+          searchParams
         )
       }
     } catch (error: any) {
